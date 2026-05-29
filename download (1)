@@ -1,0 +1,294 @@
+import React, { useRef, useState, useEffect } from 'react';
+import {motion} from 'motion/react';
+
+export default function MobilizationView({ onComplete }: { onComplete: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [verificationState, setVerificationState] = useState<"idle" | "verifying" | "passed" | "failed">("idle");
+  const [verificationMessage, setVerificationMessage] = useState<string>("");
+  const [verificationColor, setVerificationColor] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Camera initialization
+    navigator.mediaDevices.getUserMedia({ video: true })
+      .then(stream => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      })
+      .catch(err => console.error("Camera access error:", err));
+  }, []);
+
+  const triggerLanternGlow = () => setVerificationColor("rgba(90,180,100,0.4)");
+  const triggerStaticEffect = () => setVerificationColor("rgba(180,40,40,0.4)");
+  const playVictorySound = () => console.log("Victory sound");
+  const addXP = (amount: number) => console.log(`Added ${amount} XP`);
+  const setMorale = (func: (prev: number) => number) => console.log("Morale updated");
+  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+  // ============================================
+  // FAIL HELPER
+  // ============================================
+
+  const failVerification = (message: string) => {
+    setVerificationState("failed");
+    setVerificationMessage(`
+VERIFICATION FAILED
+
+${message}
+    `);
+    triggerStaticEffect();
+  };
+
+  const verifyAssignmentImage = async (imageBlob: Blob) => {
+    setVerificationState("verifying");
+
+    try {
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(imageBlob);
+
+      await new Promise((resolve) => {
+        img.onload = resolve;
+      });
+
+      // ============================================
+      // BASIC IMAGE VALIDATION
+      // ============================================
+
+      if (img.width < 300 || img.height < 300) {
+
+        failVerification(
+          "Image too small."
+        );
+
+        return;
+      }
+
+      // ============================================
+      // DRAW IMAGE
+      // ============================================
+
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+
+      canvas.width = img.width;
+      canvas.height = img.height;
+
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0);
+
+      const imageData = ctx.getImageData(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      ).data;
+
+      let skinPixels = 0;
+      let uniqueBrightnessZones = 0;
+
+      const brightnessBuckets: Record<number, boolean> = {};
+
+      // ============================================
+      // SCENE ANALYSIS
+      // ============================================
+
+      for (let i = 0; i < imageData.length; i += 80) {
+
+        const r = imageData[i];
+        const g = imageData[i + 1];
+        const b = imageData[i + 2];
+
+        const brightness =
+          Math.floor((r + g + b) / 3 / 20);
+
+        brightnessBuckets[brightness] = true;
+
+        // Skin detection
+        const isSkin =
+          r > 95 &&
+          g > 40 &&
+          b > 20 &&
+          r > g &&
+          r > b;
+
+        if (isSkin) {
+          skinPixels++;
+        }
+      }
+
+      uniqueBrightnessZones =
+        Object.keys(brightnessBuckets).length;
+
+      const totalSamples =
+        imageData.length / 80;
+
+      const skinRatio =
+        skinPixels / totalSamples;
+
+      // ============================================
+      // FAIL CONDITIONS
+      // ============================================
+
+      // Finger or selfie
+      if (skinRatio > 0.45) {
+
+        failVerification(
+          "Face or hand detected.\nShow workspace instead."
+        );
+
+        return;
+      }
+
+      // Flat walls / ceilings
+      if (uniqueBrightnessZones < 5) {
+
+        failVerification(
+          "Workspace not detected.\nShow desk, paper, or assignment materials."
+        );
+
+        return;
+      }
+
+      // ============================================
+      // SUCCESS
+      // ============================================
+
+      setVerificationState("passed");
+
+      setVerificationMessage(`
+VERIFICATION PASSED
+
+Workspace confirmed.
+Assignment preparation detected.
+
+The campaign begins.
+      `);
+
+      addXP(5);
+
+      triggerLanternGlow();
+      playVictorySound();
+
+    } catch (err) {
+
+      console.error(err);
+
+      failVerification(
+        "Verification system malfunction."
+      );
+
+    }
+  };
+
+  const capturePhoto = async () => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      await verifyAssignmentImage(blob);
+    }, "image/jpeg");
+  };
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.95 }}
+      className="relative w-full min-h-screen flex flex-col items-center justify-center p-6 text-[#f0e6c8] bg-[#0c141f] font-sans transition-shadow duration-500"
+      style={{ boxShadow: verificationColor ? `inset 0 0 120px ${verificationColor}` : 'none' }}
+    >
+      {/* Top Banner & Cancel Action */}
+      <div className="absolute top-6 left-6 right-6 flex justify-between items-center z-20">
+        <span className="font-mono text-xs text-primary/80 tracking-widest uppercase">MIND CAMPAIGN</span>
+        <button 
+          onClick={onComplete}
+          className="px-3 py-1 text-xs uppercase tracking-wider font-mono border border-outline hover:bg-surface-container-highest transition text-on-surface"
+        >
+          Cancel
+        </button>
+      </div>
+
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.02),rgba(0,0,0,0.85))] pointer-events-none" />
+
+      <div className="text-center z-10 max-w-md space-y-2 mt-8">
+        <h1 className="text-3xl font-display-lg tracking-widest uppercase text-primary">Answer the Call</h1>
+        <p className="font-body-md text-outline">Show your desk or workspace materials to verify assignments preparation and secure support.</p>
+      </div>
+
+      {/* Camera Preview Panel with Pop-out Entrance */}
+      <motion.div 
+        initial={{ y: 20, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.1 }}
+        className="mt-6 relative w-full max-w-[340px] aspect-video rounded-lg overflow-hidden border-2 border-primary/60 shadow-[0_0_30px_rgba(242,190,114,0.15)] bg-black"
+      >
+        <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover block filter sepia-[0.2]" />
+        <canvas ref={canvasRef} className="hidden" />
+      </motion.div>
+
+      {/* Response Panel with Auto Fades */}
+      <div className="w-full max-w-[340px] min-h-[90px] mt-6 z-10 text-center flex flex-col justify-center items-center px-4 py-3 bg-surface-container/60 border border-outline/30 rounded-lg">
+        {verificationState === "verifying" && (
+          <div className="text-primary animate-pulse font-mono tracking-wider text-sm flex items-center gap-2">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-primary animate-ping" />
+            VERIFYING ASSIGNMENT DECK...
+          </div>
+        )}
+        {verificationState === "passed" && (
+          <motion.div 
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="text-green-400 font-mono text-xs space-y-1"
+          >
+            <div className="text-emerald-400 font-bold uppercase tracking-wider text-sm mb-1">✓ VERIFICATION PASSED</div>
+            <p className="text-on-surface/90 text-center text-xs">Environment approved. The Frontline welcomes your dedication.</p>
+          </motion.div>
+        )}
+        {verificationState === "failed" && (
+          <motion.div 
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="text-red-400 font-mono text-xs space-y-2"
+          >
+            <div className="text-red-400 font-bold uppercase tracking-wider text-sm">✗ VERIFICATION FAILED</div>
+            <p className="text-on-surface/85 leading-relaxed text-center">{verificationMessage}</p>
+          </motion.div>
+        )}
+        {verificationState === "idle" && (
+          <p className="font-mono text-xs text-outline uppercase tracking-widest">Awaiting system capture...</p>
+        )}
+      </div>
+
+      {/* Animated Action Triggers */}
+      <div className="flex flex-col gap-3 mt-6 z-10 w-full max-w-[340px]">
+        {verificationState === "passed" ? (
+          <motion.button 
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
+            onClick={onComplete} 
+            className="w-full py-3.5 rounded-lg bg-emerald-600 text-white font-bold uppercase tracking-widest text-sm hover:bg-emerald-500 shadow-[0_0_20px_rgba(16,185,129,0.3)] transition"
+          >
+            CLAIM REWARD (+10 XP & +5 C)
+          </motion.button>
+        ) : (
+          <motion.button 
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+            onClick={capturePhoto} 
+            disabled={verificationState === "verifying"}
+            className="w-full py-3.5 rounded-lg bg-primary text-on-primary font-bold uppercase tracking-widest text-sm hover:brightness-110 disabled:opacity-55 cursor-pointer shadow-[0_0_20px_rgba(242,190,114,0.1)] transition"
+          >
+            {verificationState === "failed" ? "RE-SCAN WORKSPACE" : "VERIFY ASSIGNMENT"}
+          </motion.button>
+        )}
+      </div>
+    </motion.div>
+  );
+}
